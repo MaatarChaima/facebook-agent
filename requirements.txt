@@ -9,3 +9,7 @@ openpyxl==3.1.5
 openai==3.35.1
 # Interface web locale de l'agent (facebook_agent/web/app.py, lancée sur 127.0.0.1 seulement)
 streamlit==1.66.1
+# Suivi des exécutions de l'agent (facebook_agent/tracing.py), actif seulement avec les clés LANGFUSE_*
+langfuse==5.3.0
+# Serveur MCP en lecture seule (mcp_server.py)
+mcp==2.3.0

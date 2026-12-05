@@ -34,6 +34,7 @@ from facebook_agent.agent.tools import (AD_DOMAINS, ALWAYS_AVAILABLE, BOOST, BOO
                                          DOMAINS, SELECT_DOMAINS, ToolRegistry)
 from facebook_agent.operations.ads.account_guard import NO_PAYMENT_AD
 from facebook_agent.operations.catalogs.products.prices import parse_display_price
+from facebook_agent.tracing import observe, run_end, run_start, tool_end, tool_name, tool_start
 
 FOLD_CHARS = str.maketrans({"’": "'", "‐": "-", "‑": "-", " ": " ", " ": " "})
 
@@ -619,6 +620,7 @@ class Agent:
         return found
 
     # --- Demande -----------------------------------------------------------------------------
+    @observe("agent_run", as_type="agent", start=run_start, end=run_end)
     def handle(self, user_text: str) -> str:
         """Run one user request and return the final answer (in French).
 
@@ -1643,6 +1645,7 @@ class Agent:
         return json.dumps({"status": "ok", UNTRUSTED_MARKER: True, "domains": domains,
                            "note": "the tools of these domains are now available"}, ensure_ascii=False), domains
 
+    @observe(tool_name, as_type="tool", start=tool_start, end=tool_end)
     def _run_tool(self, name: str, raw_arguments: str, offered: set[str]) -> str:
         """Execute one operation tool call; show a summary, log everything, return the content for the LLM."""
         self._log("tool_call", tool=name, arguments=raw_arguments)

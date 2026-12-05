@@ -17,6 +17,7 @@ from facebook_agent.agent.cancel import CTRL_C_HINT
 from facebook_agent.agent.limits import GROQ_USAGE, RateLimiter, RateLimitError, estimate_tokens
 from facebook_agent.agent.settings import LLMSettings
 from facebook_agent.graph import NETWORK_RETRY_DELAY, network_cause
+from facebook_agent.tracing import llm_end, llm_start, observe
 
 REQUEST_TIMEOUT = 60  # secondes par requête au LLM
 # Le modèle a appelé un outil qui n'était pas proposé (Groq refuse la requête avec une erreur 400)
@@ -147,6 +148,7 @@ class LLMClient:
                                                cancel_hint=main.cancel_hint)
         return self.limiters[model]
 
+    @observe("llm", as_type="generation", start=llm_start, end=llm_end)
     def chat(self, messages: list[dict], tools: list[dict], tool_choice: str | dict = "auto",
              model: str | None = None) -> LLMReply:
         """Send one request and return the answer of the model.

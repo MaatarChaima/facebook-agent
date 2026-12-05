@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "facebook-page-lecture": {
+      "command": "C:\\chemin\\vers\\le\\projet\\.venv\\Scripts\\python.exe",
+      "args": ["C:\\chemin\\vers\\le\\projet\\mcp_server.py"]
+    }
+  }
+}

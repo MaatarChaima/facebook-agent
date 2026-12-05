@@ -20,6 +20,8 @@ https://github.com/user-attachments/assets/040a89fb-af18-4619-85dd-04d46269be49
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Lancement](#lancement)
+- [Suivi des exécutions (Langfuse)](#suivi-des-exécutions-langfuse)
+- [Serveur MCP](#serveur-mcp)
 - [Sécurité](#sécurité)
 - [Architecture](#architecture)
 - [Limites](#limites)
@@ -197,8 +199,7 @@ confirmation (boutons), l'affichage (chat et cartes) et l'annulation (bouton).
   <img src="docs/images/progression-pause-groq.png" width="49%">
 </p>
 
-L'interface n'écoute que sur `127.0.0.1` et n'envoie aucune statistique d'usage. Polices et icônes sont
-servies localement : aucune requête externe, à part les images de Facebook affichées dans les cartes.
+L'interface reste locale : elle n'est accessible que depuis votre ordinateur (127.0.0.1).
 
 ## Installation
 
@@ -229,6 +230,9 @@ Puis remplir `.env`, qui n'est jamais versionné :
 | `AD_ACCOUNT_MODE` | mode du compte publicitaire | `sandbox` |
 | `ADS_ACCESS_TOKEN` | token de l'utilisateur système qui a la page et le compte sandbox | |
 | `LLM_API_KEY` | clé Groq de l'agent (https://console.groq.com/keys) | `gsk_…` |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | clés Langfuse du suivi des exécutions (optionnelles : sans elles, l'agent fonctionne sans suivi) | `pk-lf-…`, `sk-lf-…` |
+| `LANGFUSE_HOST` | serveur Langfuse (optionnel ; par défaut https://cloud.langfuse.com) | |
+| `LANGFUSE_MASK_CONTENT` | masquage des textes envoyés à Langfuse (optionnel ; `1` par défaut) | `1` |
 
 ### Tokens
 
@@ -297,28 +301,73 @@ Exemples de demandes à l'agent :
 | `Réponds au commentaire « Il existe en taille M ? » : Oui, dans les trois couleurs !` | lecture des posts et de leurs commentaires, confirmation PUBLIC, réponse publiée au nom de la page |
 | `Booster mon dernier post` | l'agent demande d'abord les pays visés, puis prépare campagne, ensemble et publicité sur le compte sandbox, chacun confirmé |
 
+## Suivi des exécutions (Langfuse)
+
+Chaque demande à l'agent peut être suivie dans [Langfuse](https://langfuse.com) : les appels au modèle,
+les outils exécutés, leur ordre, leur durée et les tokens consommés, sous forme d'un arbre par demande.
+Le suivi est ajouté par des décorateurs (`facebook_agent/tracing.py`) ; il ne change rien au comportement
+de l'agent ; sans clés Langfuse, rien n'est envoyé.
+
+**Activation** : créer un projet Langfuse, puis renseigner dans `.env` :
+
+```
+LANGFUSE_PUBLIC_KEY=pk-lf-...
+LANGFUSE_SECRET_KEY=sk-lf-...
+LANGFUSE_MASK_CONTENT=1
+```
+
+`LANGFUSE_HOST` n'est nécessaire que pour un projet hors de la région Europe (par défaut : https://cloud.langfuse.com).
+
+Par défaut (`LANGFUSE_MASK_CONTENT=1`), Langfuse ne reçoit aucun texte : seulement les durées, les tokens
+et les noms des outils. Avec `0`, les textes sont envoyés aussi, jamais les tokens d'accès.
+
+**Trace d'une demande : routage, appel du modèle, outil list_posts et réponse, avec le contenu masqué**
+
+<img src="docs/images/langfuse-trace.png" width="100%">
+
+**Exemple** : la demande « qu'ai-je publié en dernier ? » donne cette trace.
+
+```
+agent_run                 agent        2,1 s   domains: posts · tools: list_posts
+├── llm                   generation   0,6 s   openai/gpt-oss-20b    412 tokens  → select_domains
+├── llm                   generation   0,7 s   openai/gpt-oss-120b  1 830 tokens → list_posts
+├── list_posts            tool         0,4 s   status: success · write: false
+└── llm                   generation   0,4 s   openai/gpt-oss-120b  2 105 tokens → réponse
+```
+
+## Serveur MCP
+
+`mcp_server.py` expose les lectures du projet à un client [MCP](https://modelcontextprotocol.io), par
+exemple Claude Desktop : 19 outils pour lire la page, ses posts, commentaires, conversations Messenger,
+photos, vidéos, le catalogue, les formulaires Lead Ads et les campagnes sandbox. Aucun outil ne peut
+publier, modifier ou supprimer.
+
+**Lancement** (transport stdio, depuis la racine du projet ; la session Facebook s'ouvre au premier appel) :
+
+```
+.venv\Scripts\python.exe mcp_server.py
+```
+
+**Configuration du client** : [`docs/claude_desktop_config.json`](docs/claude_desktop_config.json) donne
+la déclaration du serveur à ajouter à la configuration du client, en remplaçant les deux chemins par ceux
+du projet. Les clés restent dans `.env`.
+
+**Les 19 outils en lecture seule dans le MCP Inspector, et le résultat de get_page_info**
+
+<img src="docs/images/mcp-inspector.png" width="100%">
+
 ## Sécurité
 
-- **Confirmation de toute écriture**, en 3 niveaux : IRRÉVERSIBLE (suppressions, Messenger, bannissement,
-  import de flux), PUBLIC (publications, commentaires, couverture), MODIFICATION (catalogue, campagnes).
-  L'objet visé est relu avant une suppression. Au plus 3 écritures par demande. Dry-run disponible.
-- **Contexte injecté par le code** : les tokens et les ID de la page, du catalogue et du compte
-  publicitaire n'apparaissent jamais dans les outils ; le modèle ne les voit pas.
-- **Provenance des ID** : une écriture n'accepte que des ID tapés par l'utilisatrice ou lus dans un
-  résultat ; la réponse ne cite que des ID de la demande en cours.
-- **Injection** : les textes de tiers sont marqués comme non fiables ; une instruction cachée dans un
-  commentaire ou un message est signalée et n'entraîne aucune action.
-- **Réponses vérifiées** : une action annoncée mais refusée, une promotion annoncée sans prix envoyé ou un
-  état contredit par la relecture sont remplacés par un message du code.
-- **Argent** : compte relu avant chaque écriture (refusé s'il a un moyen de paiement ou a déjà dépensé),
-  tout en PAUSED, budget minimal, aucune activation possible. Ces règles sont dans le code.
-- **Données des leads** : affichées en entier à l'utilisatrice, masquées pour le modèle, absentes du
-  journal.
-- **Secrets** : `.env` jamais versionné ; tokens en mémoire seulement, jamais envoyés au modèle ni écrits
-  dans le journal (`logs/`, ignoré par git), masqués dans les URL renvoyées par Facebook. Les exemples de
-  réponses montrés dans les docstrings ne contiennent aucune vraie donnée.
-- **Attention** : un `DELETE` sur l'ID d'un catalogue le supprime sans confirmation de Facebook ; l'agent
-  vérifie qu'un ID est bien un flux du catalogue avant de le supprimer.
+- **Confirmation** : toute action qui modifie la page, le catalogue ou les campagnes est affichée et attend
+  votre accord ; le mode dry-run permet de tout essayer sans rien envoyer.
+- **Textes des autres** : une instruction cachée dans un commentaire ou un message n'est jamais exécutée ;
+  elle est signalée.
+- **Argent** : les publicités passent par un compte sandbox (compte de test) : rien n'est diffusé et rien
+  n'est payé.
+- **Données des clients** : les réponses aux formulaires Lead Ads ne sont jamais envoyées au modèle ni
+  écrites dans le journal.
+- **Secrets** : clés et tokens restent dans `.env` (jamais versionné) et en mémoire ; ils ne sont jamais
+  envoyés au modèle ni écrits dans le journal.
 
 ## Architecture
 
@@ -330,8 +379,10 @@ facebook_agent/
 ├── extract_function_doc_info.py  lecture structurée des docstrings
 ├── auth/, operations/            les 67 opérations
 ├── agent/                        outils générés, routage, boucle, exécuteur, limites Groq, journal
+├── tracing.py                    suivi des exécutions (Langfuse), actif seulement avec ses clés
 ├── cli/                          menu interactif
 └── web/                          interface web (contrôleur, cartes, page Streamlit)
+mcp_server.py                     serveur MCP en lecture seule
 docs/images/                      captures d'écran de la galerie
 ```
 
