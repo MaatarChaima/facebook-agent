@@ -45,7 +45,12 @@ https://github.com/user-attachments/assets/040a89fb-af18-4619-85dd-04d46269be49
    outils sont **générés depuis les docstrings** des opérations : aucun schéma n'est écrit à la main.
 3. **Trois façons de s'en servir** : un menu interactif pour essayer chaque opération, l'agent en
    terminal, et une interface web locale avec des cartes visuelles.
+## Documentation
 
+- [Rapport de stage (PDF)](docs/rapport-stage.pdf)
+- [Présentation de soutenance (PDF)](docs/presentation-soutenance.pdf)
+- [Présentation de soutenance (PowerPoint)](docs/presentation-soutenance.pptx)
+  
 ## Fonctionnalités par domaine
 
 | Domaine | Opérations |
